@@ -1,25 +1,45 @@
-# Ithkuil-Derived Corpus Project
+# Ithkuil-Derived Encoding Project
 
-This repo holds the full skill set and corpus scaffolding for the
-Ithkuil-derived encoding project: generating English fragments, encoding
-them into an Ithkuil-derived optimized code, decoding them back blind, and
-judging round-trip fidelity — with a persistent, versioned lexicon and full
-git history so any change can be reverted.
+This repo holds a skill set built around an Ithkuil-derived optimized
+encoding — grounded in John Quijada's grammar, adapted where useful,
+maintained with a persistent lexicon and grammar cache, and versioned in
+full git history so any change can be reverted.
+
+## Two goals, not one — and they're decoupled
+
+**Primary goal: the skills should be useful standing on their own,
+right now, as an inference-time reasoning tool.** `english-to-ithkuil`,
+`ithkuil-to-english`, and `ithkuil-lexicon` work as a normal Claude skill
+set for anyone who wants to re-express a problem in a more disambiguated
+encoding, or translate something, in a single conversation — no queue, no
+corpus, no orchestrator required. This is the part that has to earn its
+keep independent of everything else in this repo.
+
+**Secondary, optional goal: the corpus/orchestrator machinery exists so
+that, if useful later, an accumulating body of encoded fragments with full
+eval history can be built toward a possible future fine-tuning effort.**
+This is not required to get value from the skills above — it's a separate
+opt-in path for anyone who specifically wants to accumulate a training
+corpus over time, with the human-in-the-loop review, model/version
+tracking, and git history that implies. Don't feel obligated to run
+fragments through the full orchestrator/queue/judge pipeline just to get
+value out of the core translation skills.
 
 ## Structure
 
 ```
 skills/
-  ithkuil-corpus-fragment-generator/   # Step 0: interactive fragment drafting
-  ithkuil-lexicon/                     # persistent root/glossary skill
+  english-to-ithkuil/                  # Encode — usable standalone for any translation/reasoning task
+  ithkuil-to-english/                  # Decode — usable standalone
+  ithkuil-lexicon/                     # persistent root/glossary + grammar-cache skill, underlies both above
     references/glossary.md            # THE shared lexicon state — versioned in git
-  english-to-ithkuil/                 # Encode
-  ithkuil-to-english/                  # Decode
-  translation-loss-judge/             # Eval
-  verbose-english-paraphrase/         # brevity/precision baseline tool
-  ithkuil-corpus-orchestrator/        # top-level orchestrator (Claude Code + Task subagents)
+    references/grammar-cache.md       # confirmed grammar forms — versioned in git
+  verbose-english-paraphrase/         # brevity/precision baseline tool — usable standalone
+  translation-loss-judge/             # Eval — usable standalone for any one-off round-trip check
+  ithkuil-corpus-fragment-generator/   # optional: Step 0 of the corpus-building path only
+  ithkuil-corpus-orchestrator/        # optional: Claude Code orchestrator for the corpus-building path only
 corpus/
-  queue.md            # fragments waiting to be processed
+  queue.md            # fragments waiting to be processed (only relevant if building a corpus)
   accepted/            # fragments that passed human review
   rejected/            # fragments the human rejected (with judge report attached)
   session-log.md       # append-only run log

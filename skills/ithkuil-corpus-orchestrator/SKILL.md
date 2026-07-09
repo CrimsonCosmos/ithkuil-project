@@ -5,6 +5,17 @@ description: Orchestrate the full corpus pipeline for a fragment, end to end, fr
 
 # Ithkuil Corpus Pipeline Orchestrator (Claude Code)
 
+## This is the optional corpus-building path
+Everything in this skill exists to serve one specific, optional goal:
+accumulating an accepted set of encoded fragments with full eval history,
+toward a possible future training corpus. If someone just wants to
+translate something using `english-to-ithkuil`/`ithkuil-to-english`, or run
+a one-off round-trip check with `translation-loss-judge`, none of this
+skill's queue/orchestration/git machinery is needed — those skills work
+standalone. Reach for this skill specifically when the user wants to build
+up that accumulating, audited corpus over time, not for ordinary
+translation requests.
+
 ## What this skill is and isn't
 This is the top-level skill the orchestrating Claude Code session reads. It
 runs fragment generation and human review **inline, in the main

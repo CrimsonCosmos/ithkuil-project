@@ -1,23 +1,39 @@
 ---
 name: english-to-ithkuil
-description: Translate English text into an Ithkuil-derived optimized encoding — starting from John Quijada's grammar (designed for maximal grammatical precision and disambiguation) as a scaffold, adapted where useful rather than copied exactly. Use this skill whenever the user asks to translate, render, or convert English (or other language) text into Ithkuil, or asks for an "Ithkuil version" of a sentence/passage. Always use this skill rather than attempting a from-memory translation — Ithkuil's ~96 cases, 14 validations, 9 configurations, and combinatorial affix system are too easy to get subtly wrong without checking the source grammar as a starting point. Pairs with the ithkuil-to-english skill for round-trip translation-loss testing, and requires the ithkuil-lexicon skill for actual root-word selection.
+description: Translate English text into an Ithkuil-derived optimized encoding — starting from John Quijada's grammar (designed for maximal grammatical precision and disambiguation) as a scaffold, adapted where useful rather than copied exactly. Useful standing on its own for a single conversation — no corpus, queue, or orchestrator required — whenever the user asks to translate, render, or convert English (or other language) text into Ithkuil, or asks for an "Ithkuil version" of a sentence/passage, or wants to re-express something in a more disambiguated form. Always use this skill rather than attempting a from-memory translation — Ithkuil's ~96 cases, 14 validations, 9 configurations, and combinatorial affix system are too easy to get subtly wrong without checking the source grammar as a starting point. Pairs with ithkuil-to-english for round-trip translation-loss testing when that's specifically wanted, and requires the ithkuil-lexicon skill for actual root-word selection.
 ---
 
 # English → Ithkuil Translation
+
+## Standalone use
+This skill is meant to be useful on its own, in a single conversation, for
+anyone who wants to re-express something in a more disambiguated encoding
+or just get an "Ithkuil version" of a passage — no corpus, queue, or
+orchestrator required. The glossary/grammar-cache machinery (via
+`ithkuil-lexicon`) is worth using even for a one-off request, since it
+keeps a single session's translation internally consistent and gives you a
+real starting lexicon instead of inventing roots from scratch — but nothing
+here depends on those files persisting afterward if you don't want them to.
+The corpus-building path (`ithkuil-corpus-orchestrator` and friends) is a
+separate, optional use of this same skill for anyone specifically
+accumulating fragments toward a possible future training corpus.
 
 ## Purpose and honesty about limits
 This skill produces text in an **Ithkuil-derived optimized encoding** — it
 starts from Quijada's grammar as a well-designed scaffold of categories
 (case, evidentiality, aspect, etc.), not as a spec that must be matched
 exactly. Deviating from official Ithkuil is expected and acceptable when a
-category genuinely doesn't fit, or when a more efficient convention emerges
-across the corpus — but every deviation must be logged, not silent, so it's
-a deliberate design choice you can evaluate later rather than untracked
-drift. What must stay non-negotiable regardless of deviation: (1) the
-encoding must remain internally consistent (see `ithkuil-lexicon`'s
+category genuinely doesn't fit, or when a more efficient convention
+serves this translation better — but every deviation must be logged, not
+silent, so it's a deliberate design choice you (or a future session) can
+evaluate rather than untracked drift. What must stay non-negotiable
+regardless of deviation: (1) the encoding must remain internally
+consistent within whatever scope matters — a single conversation at
+minimum, a whole corpus if you're building one (see `ithkuil-lexicon`'s
 glossary), and (2) it must actually carry the source content through a
-round trip — see `translation-loss-judge`. This skill's job is to make
-translations as accurate and as traceable as they can realistically be by:
+round trip if you check one — see `translation-loss-judge`. This skill's
+job is to make translations as accurate and as traceable as they can
+realistically be by:
 1. Grounding every category choice in the actual grammar as a starting point
    (via `references/core-categories.md` and live chapter fetches), not
    free-form guessing — then explicitly logging any deliberate departure.

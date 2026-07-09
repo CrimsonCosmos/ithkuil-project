@@ -1,6 +1,6 @@
 ---
 name: ithkuil-to-english
-description: Translate text written in an Ithkuil-derived optimized encoding back into English, including full morpheme-by-morpheme grammatical parsing. Use this skill whenever the user provides such text and asks for its English meaning, a back-translation, or a round-trip translation-loss check against an original English source. Always use this skill rather than attempting a from-memory reading, since the underlying combinatorial morphology (case, validation, version, configuration, etc.) is too easy to misparse without checking the source grammar as a reference point. When used as "Decode" in a round-trip evaluation, must parse blind from the encoded text alone, without seeing the original English, or the test is invalidated. Designed to pair with the english-to-ithkuil skill for the forward direction, then use this skill to translate back and hand off to translation-loss-judge to see what was gained or lost. Requires the ithkuil-lexicon skill for root-word identification.
+description: Translate text written in an Ithkuil-derived optimized encoding back into English, including full morpheme-by-morpheme grammatical parsing. Useful standing on its own whenever someone hands you such text and wants to know what it says — no corpus or round-trip test required. Also use it as "Decode" in a round-trip translation-loss check, or for a back-translation request. Always use this skill rather than a from-memory reading — the underlying combinatorial morphology (case, validation, version, configuration, etc.) is too easy to misparse without checking the source grammar. When used specifically as "Decode" in a round-trip evaluation, must parse blind from the encoded text alone, without seeing the original English, or the test is invalidated — this rule doesn't apply to ordinary standalone decoding. Pairs with english-to-ithkuil for the forward direction and translation-loss-judge for scoring. Requires ithkuil-lexicon for root identification.
 ---
 
 # Ithkuil → English Back-Translation
@@ -8,27 +8,31 @@ description: Translate text written in an Ithkuil-derived optimized encoding bac
 ## Purpose
 This skill decodes text written in an **Ithkuil-derived optimized
 encoding** back into English. The encoding starts from Quijada's grammar but
-may deliberately deviate from it where the corpus has adapted a category —
-so parse what the text actually does, using the official grammar and the
-`ithkuil-lexicon` glossary as your primary reference points, not as a rigid
-spec the input must obey.
+may deliberately deviate from it where a translation has adapted a
+category — so parse what the text actually does, using the official
+grammar and the `ithkuil-lexicon` glossary as your primary reference
+points, not as a rigid spec the input must obey.
 
-This skill exists mainly to support **round-trip translation-loss
-testing**: translate English into the encoding, then use this skill to
-translate the result back into English, and compare the two English
-versions via `translation-loss-judge`. Differences reveal either (a)
-genuine redundancy/ambiguity the encoding stripped out (a real efficiency
-win), or (b) a mistranslation somewhere in the pipeline (a real error to
-fix). Distinguishing these two cases is `translation-loss-judge`'s job in
-detail — this skill's job is to produce an honest, unbiased parse to feed
-it.
+**This skill is meant to be useful standing on its own** — if someone
+hands you Ithkuil-derived text and wants to know what it says, that's a
+complete, ordinary use of this skill with no round-trip test involved at
+all. It doubles as the "Decode" half of **round-trip translation-loss
+testing** when someone specifically wants that: translate English into the
+encoding via `english-to-ithkuil`, then use this skill to translate the
+result back, and compare via `translation-loss-judge`. Differences there
+reveal either (a) genuine redundancy/ambiguity the encoding stripped out (a
+real efficiency win), or (b) a mistranslation somewhere in the pipeline (a
+real error to fix) — but that's a specific, optional use case, not the only
+reason to reach for this skill.
 
-**Critical for valid evaluation: when this skill is being used as "Decode"
-in a round-trip test, it must not see the original English source.** Parse
-only from the encoded text itself. If the original is visible in context
-and you notice yourself leaning on it to fill in a parse rather than
-deriving it from the encoded form, that's invalidating the test — flag it
-rather than silently producing a suspiciously accurate-looking decode.
+**Critical for valid evaluation — only when this skill is specifically
+being used as "Decode" in a round-trip test:** it must not see the original
+English source. Parse only from the encoded text itself. If the original is
+visible in context and you notice yourself leaning on it to fill in a parse
+rather than deriving it from the encoded form, that's invalidating the
+test — flag it rather than silently producing a suspiciously accurate-
+looking decode. (This rule doesn't apply to ordinary standalone decoding,
+where there's no original English to leak from in the first place.)
 
 ## Workflow
 
