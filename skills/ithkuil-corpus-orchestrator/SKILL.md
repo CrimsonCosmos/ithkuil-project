@@ -20,6 +20,41 @@ written correctly between them. Before that, its job is just being a good
 interactive collaborator on the source text — no isolation concerns apply
 yet at that stage.
 
+## Cost considerations
+This pipeline is a careful-QA tool, not a bulk-generation tool — every
+fragment pays real token cost across 3-4 subagent spawns plus git
+overhead. Four levers are built into this design to keep that cost from
+compounding as the corpus grows:
+
+1. **Grammar caching** (`ithkuil-lexicon/references/grammar-cache.md`) —
+   confirmed category forms get looked up once and reused, instead of
+   re-fetched from ithkuil.net on every fragment that needs them. See
+   Steps 2-3 below and `ithkuil-lexicon`'s "Grammar form caching" section.
+2. **Targeted lookup instead of full-file dumps** — `glossary.md` and
+   `grammar-cache.md` both grow monotonically; passing either in full to
+   every subagent call means later fragments cost more than earlier ones
+   purely from file size. Steps 2-3 below instead grep/filter each file
+   down to just the rows relevant to the current fragment before including
+   them in a subagent's prompt. This is the biggest lever, since it's the
+   one cost that otherwise compounds indefinitely.
+3. **Cheaper models for Encode/Decode, reserve stronger reasoning for
+   Judge** — Encode/Decode are largely mechanical once categories are
+   cached; Judge is the step that most benefits from strong reasoning
+   (predictability classification, subtle (B) vs. (C) calls). If your Task
+   tool setup allows pinning a model per subagent, use this asymmetry
+   deliberately rather than running every role on the same tier by default.
+4. **Batched git commits per fragment** — glossary/grammar-cache merges
+   from Steps 2-3 are written to disk immediately but not committed
+   separately; they ride along in Step 4b's single combined commit instead
+   of each needing their own commit+push round-trip. Per fragment this is
+   roughly 3 push round-trips (queue addition, the combined run/glossary/
+   cache commit, the human decision) rather than 5+.
+
+None of these change what gets tested or how rigorously — they only remove
+redundant, non-compounding cost. If a run ever seems to be skipping a
+verification step to save cost rather than just avoiding a repeat lookup,
+that's a bug in how these levers were applied, not an acceptable tradeoff.
+
 ## Why subagents instead of manual fresh sessions
 Claude Code subagents (spawned via the Task tool) get a genuinely fresh
 context window with no visibility into the orchestrator's conversation or
@@ -42,7 +77,8 @@ project-root/
     english-to-ithkuil/
     ithkuil-to-english/
     ithkuil-lexicon/
-      references/glossary.md     # THE shared persistent state — read/write this directly
+      references/glossary.md       # THE shared root/lexicon state — read/write this directly
+      references/grammar-cache.md  # THE shared confirmed-grammar-form cache — read/write this directly
     translation-loss-judge/
     verbose-english-paraphrase/
   corpus/
@@ -168,24 +204,39 @@ skill version produced its output.
 Spawn a subagent via the Task tool with a prompt containing:
 - The full contents of `skills/english-to-ithkuil/SKILL.md` and its
   `references/`.
-- The full current `skills/ithkuil-lexicon/SKILL.md` and its
-  `references/glossary.md` (Encode needs this to check/reuse roots).
+- The full `skills/ithkuil-lexicon/SKILL.md` (the instructions, which are
+  small and fixed-size) — but **not** the full `glossary.md` or
+  `grammar-cache.md` content. Instead: pull the concepts/categories this
+  specific fragment will need (from the semantic analysis Encode's own
+  Step 2 will produce — you can do a quick first pass yourself, or let
+  Encode do it and grep on its behalf mid-task if your Task tool setup
+  allows a follow-up read), then `grep`/search `glossary.md` and
+  `grammar-cache.md` for just those rows and include only the matches in
+  the prompt, plus each file's path so the subagent can search further
+  itself if it needs a concept you didn't anticipate. This is the single
+  biggest recurring cost in this pipeline — both files grow monotonically,
+  so passing them in full means every later fragment costs more than the
+  first one purely from file size, independent of fragment complexity.
 - The fragment to encode.
 - Instruction to follow that skill's workflow exactly and to output, at the
   end: (a) the final encoded form, (b) the full glossed breakdown, (c) any
-  new or changed glossary entries as a clearly delimited block.
+  new or changed glossary/grammar-cache entries as a clearly delimited
+  block.
 
 If the Task tool in this environment accepts a model parameter, pin it
 explicitly and note which model string you passed — don't leave it
 unspecified and guess later what it must have been. If no such parameter
 exists, note "inherited default" and capture the orchestrator's own model
-identifier from its environment/system context.
+identifier from its environment/system context. This is also a cost lever
+worth considering deliberately: Encode/Decode are largely mechanical once
+categories are cached, so a cheaper model here (reserving a stronger one
+for Judge, per the Version control / cost notes) is a reasonable default
+unless you have a specific reason to want top-tier reasoning at this step.
 
 Capture its full, unedited output — this is going in the run record
-verbatim, not summarized. If it produced new/changed glossary entries,
-merge them into `skills/ithkuil-lexicon/references/glossary.md` on disk
-now, before proceeding — this is the write half of the persistence
-mechanism.
+verbatim, not summarized. If it produced new/changed glossary or
+grammar-cache entries, merge them into the actual files on disk now,
+before proceeding — this is the write half of the persistence mechanism.
 
 ### Step 3: Spawn Decode
 Record the current commit hash of `skills/ithkuil-to-english` and
@@ -194,22 +245,30 @@ Record the current commit hash of `skills/ithkuil-to-english` and
 Spawn a fresh subagent with a prompt containing ONLY:
 - The full contents of `skills/ithkuil-to-english/SKILL.md` and its
   `references/`.
-- The full (now-updated) `skills/ithkuil-lexicon/SKILL.md` and
-  `references/glossary.md`.
+- `skills/ithkuil-lexicon/SKILL.md`'s instructions (small, fixed-size) —
+  but again, not the full `glossary.md`/`grammar-cache.md`. Since Decode
+  must not see the original English (isolation rule below), you can't
+  filter by English concept here the way Encode's prompt does. Instead,
+  filter by matching root consonant-clusters that actually appear as
+  substrings in the *encoded text itself* against `glossary.md`'s Root
+  column, and pass only those matching rows, plus the file's path so
+  Decode can search further if it identifies an unfamiliar root
+  mid-parse. Same approach for `grammar-cache.md` where feasible.
 - The encoded text from Step 2 — and nothing else from Step 2's output.
   Do not include Encode's gloss, category reasoning, or the original
   English.
 - Instruction to parse blind and output: (a) the formative-by-formative
   parse, (b) literal rendering, (c) natural English rendering, (d) any
-  glossary confirmations/additions.
+  glossary/grammar-cache confirmations or additions.
 
-Pin and record the model the same way as Step 2.
+Pin and record the model the same way as Step 2 — the same cost-lever
+reasoning applies here.
 
 Re-verify the isolation rule before sending: scan the constructed prompt
 for the original English fragment's text and confirm it is not present.
 
 Capture its full, unedited output for the run record. Merge any glossary
-updates from this step into the same shared file.
+or grammar-cache updates from this step into the same shared files.
 
 ### Step 4: Spawn Judge
 Record the current commit hash of `skills/translation-loss-judge` before
@@ -252,10 +311,15 @@ Using `corpus/run-record-template.md`, create
 Also append a one-line summary to `corpus/session-log.md` for quick
 scanning (timestamp, fragment id, tally counts, link to the full run file).
 
-Commit both files together right now, automatically, without waiting for
-the user:
+Commit everything from this fragment's run together, in one shot,
+automatically, without waiting for the user — this is also the fix for a
+gap worth naming: Steps 2-3 write glossary/grammar-cache updates to disk
+but deliberately don't commit them separately, so they land in this same
+commit instead of needing their own push round-trip each:
 ```
-git add corpus/runs/<file> corpus/session-log.md
+git add corpus/runs/<file> corpus/session-log.md \
+  skills/ithkuil-lexicon/references/glossary.md \
+  skills/ithkuil-lexicon/references/grammar-cache.md
 git commit -m "run: fragment <id> — <A/B/C/D tally> (<predictability split
 summary>) — models: encode=<x> decode=<y> judge=<z>"
 git push
@@ -297,6 +361,12 @@ immediately and surface the run if any fragment scores a (C) error above
 whatever threshold the user has set, rather than silently continuing).
 
 ## Common pitfalls to avoid
+- Don't pass the full `glossary.md` or `grammar-cache.md` to a subagent
+  when a filtered subset would do — this is the cost lever that matters
+  most as the corpus grows; see "Cost considerations" above.
+- Don't skip writing newly-confirmed grammar forms back to
+  `grammar-cache.md` — an unwritten confirmation just means the next
+  fragment pays the same fetch cost again.
 - Don't commit without immediately pushing — this project's source of
   truth is the remote, and a local-only commit on a disposable Claude Code
   session's filesystem is one session-end away from being lost.
