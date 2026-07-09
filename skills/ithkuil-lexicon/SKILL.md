@@ -1,9 +1,9 @@
 ---
 name: ithkuil-lexicon
-description: Look up, adapt, and consistently reuse roots for an Ithkuil-derived optimized encoding when translating between English and this intermediate language. Use any time a translation task requires choosing a root/lexeme for an English concept, whether producing new text in the encoding or parsing it back to English. Not a strict-conformance check against official Ithkuil — the corpus builds its own optimized derivative, and official Ithkuil is a starting scaffold to adapt from, not a spec to match exactly. What this skill guarantees is internal consistency, via a persistent, versioned glossary (references/glossary.md), labeled by provenance (official / official-adapted / corpus-coined), carried forward across sessions so the same English concept always maps to the same root, since fresh sessions have no memory otherwise. Pairs with english-to-ithkuil, ithkuil-to-english, verbose-english-paraphrase, and translation-loss-judge as the lexical grounding step underneath all of them.
+description: Look up, adapt, and consistently reuse roots for an Ithkuil-derived optimized encoding when translating between English and this intermediate language. Use any time a translation task requires choosing a root/lexeme for an English concept, whether producing new text or parsing it back to English. Not a strict-conformance check against official Ithkuil — the corpus builds its own optimized derivative, and official Ithkuil is a starting scaffold to adapt from, not a spec to match exactly. Guarantees internal consistency via a persistent, versioned glossary (references/glossary.md), labeled by provenance (official / official-adapted / corpus-coined), carried forward across sessions. Also caches confirmed exact grammar forms (references/grammar-cache.md) so live-grammar-site lookups aren't repeated every fragment. Pairs with english-to-ithkuil, ithkuil-to-english, verbose-english-paraphrase, and translation-loss-judge as the grounding step underneath all of them.
 ---
 
-# Ithkuil Lexicon & Persistent Glossary
+# Ithkuil Lexicon, Grammar Cache & Persistent Glossary
 
 ## Why this skill exists
 The other Ithkuil-derived skills handle grammar (case, aspect, evidentiality,
@@ -19,6 +19,17 @@ glossary that is the actual cross-session memory, so that whatever root gets
 chosen — official or adapted — stays the same every time that concept comes
 up again. Internal consistency is the goal; matching Quijada's dictionary is
 a convenience, not a requirement.
+
+This skill also maintains a **second, parallel cache for confirmed grammar
+forms** (`references/grammar-cache.md`) — separate from roots, but solving
+the same underlying cost problem: `english-to-ithkuil` and
+`ithkuil-to-english` both need to verify exact category forms (a case's
+vowel string, an affix's exact shape) against the live grammar, and without
+a cache, the same category gets re-fetched from ithkuil.net every time it
+comes up in a new fragment, even though its form never changes once
+confirmed. See "Grammar form caching" below for that workflow — it mirrors
+the root workflow but is a distinct file, since roots and grammar forms are
+different kinds of state with different lookup patterns.
 
 ## The cross-session model this skill assumes
 Each translation session is expected to be a new, isolated chat containing
@@ -87,6 +98,36 @@ entries are new or changed this session, and remind them to save the
 updated `glossary.md` into the skill package before starting the next
 fresh session — this is the step that actually closes the loop.
 
+## Grammar form caching (separate from root lookup above)
+This is a distinct, parallel workflow using `references/grammar-cache.md`
+instead of `glossary.md`. Use it whenever you (or `english-to-ithkuil` /
+`ithkuil-to-english`) need to confirm the exact phonological form of a
+grammar category — a case's vowel string, an affix's exact shape, a
+Version's tone — rather than a root word.
+
+### GC Step 1: Check the cache first
+Before fetching anything live from the grammar site, search
+`grammar-cache.md` for the specific category/value you need. If it's there
+and marked `confirmed`, use it directly — don't re-fetch "just to be sure."
+If it's marked `uncertain`, treat it as a starting hypothesis worth
+verifying rather than either blindly trusting or blindly re-fetching it.
+
+### GC Step 2: If not cached, fetch live
+Follow the normal live-verification workflow (`web_search` → `web_fetch`
+against ithkuil.net, per `core-categories.md`'s version-confusion warning)
+exactly as described in `english-to-ithkuil`/`ithkuil-to-english`.
+
+### GC Step 3: Record the result
+Add a new row to `grammar-cache.md` (format specified in the file itself):
+category, value, exact form, context/conditions where it applies, source
+citation, confidence, and that it was added this session — so the next
+run, even in a different session, doesn't pay the fetch cost again.
+
+### GC Step 4: Surface the update
+Same as Step 5 above — tell the user what was added to
+`grammar-cache.md` this session, since it needs to be carried forward the
+same way the glossary does.
+
 ## Interaction with the other skills
 - `english-to-ithkuil` should consult this skill before finalizing any root
   choice in its Step 3 (category selection) — the root is chosen here, the
@@ -100,6 +141,9 @@ fresh session — this is the step that actually closes the loop.
   wasn't carried forward correctly, not a grammatical mistake.
 
 ## Common pitfalls to avoid
+- Don't re-fetch a grammar form from the live site when `grammar-cache.md`
+  already has a `confirmed` entry for it — that's the exact repeated cost
+  this cache exists to eliminate.
 - Don't silently pick a "close enough" root without checking the glossary
   first — that's exactly the inconsistency this skill exists to prevent,
   and it matters more than whether the root matches Quijada's dictionary.
