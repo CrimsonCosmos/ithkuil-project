@@ -66,6 +66,48 @@ versions ago" should be a one-command fix, not a redo-from-memory problem.
   ```
   so you always have a clean point to diff future drift against.
 
+## Hosting on GitHub/GitLab (recommended setup)
+
+This project is designed to live on a remote (GitHub or GitLab), with each
+Claude Code session cloning it fresh at the start and pushing commits as it
+works — rather than living only on one local machine. This gives you
+off-machine backup and makes the full history (including every run record)
+visible somewhere other than your disk.
+
+### One-time setup
+1. Create an empty repo on GitHub or GitLab (don't initialize it with a
+   README/license — this project already has its own history to push).
+2. From this extracted project directory, add it as the remote and push
+   the existing history:
+   ```
+   git remote add origin <your-repo-url>
+   git branch -M main
+   git push -u origin main
+   ```
+3. Set up authentication Claude Code can use non-interactively — an SSH
+   deploy key or a personal access token configured in the environment
+   Claude Code runs in. This has to be done by you, once, outside the
+   orchestrator's own workflow; the orchestrator assumes push access
+   already works and will surface an error if it doesn't, rather than
+   trying to set up credentials itself.
+
+### Every session going forward
+Point Claude Code at the repo URL and have it clone fresh
+(`git clone <your-repo-url>`) rather than reusing a stale local copy — see
+`ithkuil-corpus-orchestrator`'s Step 0, which now does this automatically.
+The orchestrator pushes after every commit it makes (run records, glossary
+merges, skill tweaks), so the remote stays the source of truth and you can
+inspect the full history from any machine, or from GitHub/GitLab's own
+web UI, without needing local access to whichever machine ran a given
+session.
+
+### If push fails
+Don't let a push failure (auth expired, network issue, merge conflict from
+a concurrent session) get silently swallowed. The orchestrator should stop
+and surface the actual git error to you rather than continuing with
+unpushed local commits — an unpushed commit sitting only on a disposable
+Claude Code session's filesystem defeats the entire purpose of this setup.
+
 ## Packaging skills for claude.ai (if not using Claude Code)
 
 The `skills/*` folders here are the source of truth. If you need a `.skill`

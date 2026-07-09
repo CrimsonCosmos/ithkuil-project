@@ -1,6 +1,6 @@
 ---
 name: ithkuil-corpus-orchestrator
-description: Orchestrate the full corpus pipeline for a fragment, end to end, from a single invocation — generating the source English fragment interactively with the user (via ithkuil-corpus-fragment-generator, inline), then running it through isolated Claude Code subagents (via the Task tool) for Encode, Decode, and Judge. Use whenever the user wants to run the pipeline, process the next queue item, or asks to "run the orchestrator" or "process a fragment." Manages the shared glossary file on disk so root consistency persists across subagent calls, and enforces strict isolation so Decode never sees the original English and Judge never sees subagent reasoning it shouldn't. Automatically commits a full run record every run — models and skill versions used, plus the complete unedited Judge transcript — regardless of the human's later accept/reject decision, so quality over time stays auditable and revertible. Pauses after Judge's report for human review by default.
+description: Orchestrate the full corpus pipeline for a fragment, end to end, from a single invocation — generating the source English fragment interactively with the user (via ithkuil-corpus-fragment-generator, inline), then running it through isolated Claude Code subagents (via the Task tool) for Encode, Decode, and Judge. Use whenever the user wants to run the pipeline, process the next queue item, or asks to "run the orchestrator" or "process a fragment." Clones/pulls from a remote git repo at session start and pushes after every commit, so the project lives off-machine rather than only in one session's disposable filesystem. Manages the shared glossary file on disk so root consistency persists across subagent calls, and enforces strict isolation so Decode never sees the original English. Automatically commits a full run record every run — models, skill versions, and the complete unedited Judge transcript — regardless of the human's accept/reject decision. Pauses after Judge's report for human review by default.
 ---
 
 # Ithkuil Corpus Pipeline Orchestrator (Claude Code)
@@ -79,9 +79,20 @@ the user what you set up.
    beyond what's explicitly specified above.
 
 ## Version control
-This project is a git repo (see the top-level README.md for the full
-workflow). **Every run produces an automatic commit at Step 4b, unconditionally**
-— this is the actual eval history (models used, skill versions used, full
+This project is a git repo hosted on a remote (see the top-level README.md
+for the full workflow) — the remote, not any single local machine, is the
+source of truth. **Every commit this skill makes must be followed by `git
+push` immediately**, not batched up for later. Concretely, that means after
+Step 4b's automatic run-record commit, after Step 6's decision commit, and
+after any skill-tweak commit, push before moving on. If a push fails (auth
+expired, network issue, someone else's concurrent push causing a conflict),
+stop and surface the actual git error to the user — do not continue with
+unpushed local commits, since a Claude Code session's local filesystem is
+disposable and an unpushed commit sitting there is one session-end away
+from being lost entirely.
+
+**Every run produces an automatic commit at Step 4b, unconditionally** —
+this is the actual eval history (models used, skill versions used, full
 Encode/Decode/Judge transcripts) and does not wait on the human's
 accept/reject decision. That decision gets its own follow-up commit in
 Step 6. Beyond those two automatic commits per run:
@@ -101,9 +112,21 @@ Step 6. Beyond those two automatic commits per run:
 ## Workflow
 
 ### Step 0: Setup check
-Confirm the file layout above exists; create it if not. Read
-`skills/ithkuil-lexicon/references/glossary.md` once to confirm it's
-present and valid before starting.
+This project lives on a remote (GitHub/GitLab), not just on whichever
+machine happens to run a given session — see the top-level README.md for
+the one-time hosting setup. At the start of every session:
+- If a local working copy doesn't already exist, `git clone <repo-url>`
+  fresh rather than assuming stale local state from a previous session.
+- If a local copy does exist, `git pull` before doing anything else, so
+  you're never working from behind the remote (this matters if more than
+  one session/machine touches this repo).
+- Confirm the file layout below exists; create it (and commit + push) if
+  this is genuinely the first run ever.
+- Read `skills/ithkuil-lexicon/references/glossary.md` once to confirm it's
+  present and valid before starting.
+- If `git pull` or the initial clone fails (auth, network, conflict), stop
+  and surface the actual error to the user rather than proceeding with a
+  stale or absent local copy.
 
 ### Step 1: Get a fragment — generate one if the queue is empty
 Check `corpus/queue.md` for unprocessed fragments. If one exists (or the
@@ -127,8 +150,11 @@ it's consistently too generic, too long, missing evidential variety) —
 since those call for different fixes: editing this one fragment, versus
 editing `ithkuil-corpus-fragment-generator/SKILL.md` itself so future
 fragments improve by default. Iterate until approved, then append the
-fragment (with its density-checklist tag) to `corpus/queue.md` before
-continuing to Step 2.
+fragment (with its density-checklist tag) to `corpus/queue.md`, commit, and
+push: `git add corpus/queue.md && git commit -m "queue: add fragment <id>,
+stresses <categories>" && git push`, before continuing to Step 2. If the
+user chose to tweak the generator skill itself, that's a separate commit +
+push too — see the Version control section.
 
 Only once a fragment is approved and in the queue does the isolated part of
 the pipeline begin.
@@ -232,9 +258,11 @@ the user:
 git add corpus/runs/<file> corpus/session-log.md
 git commit -m "run: fragment <id> — <A/B/C/D tally> (<predictability split
 summary>) — models: encode=<x> decode=<y> judge=<z>"
+git push
 ```
-Do this before Step 5's pause, not after — the run record should exist and
-be committed even if the user walks away without deciding anything.
+Do this before Step 5's pause, not after — the run record should exist,
+be committed, AND be pushed to the remote even if the user walks away
+without deciding anything.
 
 ### Step 5: Pause for human review
 **Do not automatically proceed past this point.** The run record is already
@@ -260,15 +288,21 @@ Only after explicit instruction: move the fragment to `accepted/` or
 `rejected/` accordingly, update `corpus/queue.md` to remove it from the
 pending list, and fill in the "Human decision" field in this run's record
 file under `corpus/runs/` (the file already exists from Step 4b — amend it,
-don't create a new one). Commit this as its own small commit: `git commit
--m "fragment <id>: <accepted|rejected|retried> — <reason>"`. Do not advance
-to the next fragment automatically — return control to the user after each
-pause unless they've explicitly said to proceed through N fragments
-unattended (in which case, still stop immediately and surface the run if
-any fragment scores a (C) error above whatever threshold the user has set,
-rather than silently continuing).
+don't create a new one). Commit this as its own small commit and push it
+immediately: `git commit -m "fragment <id>: <accepted|rejected|retried> —
+<reason>" && git push`. Do not advance to the next fragment automatically —
+return control to the user after each pause unless they've explicitly said
+to proceed through N fragments unattended (in which case, still stop
+immediately and surface the run if any fragment scores a (C) error above
+whatever threshold the user has set, rather than silently continuing).
 
 ## Common pitfalls to avoid
+- Don't commit without immediately pushing — this project's source of
+  truth is the remote, and a local-only commit on a disposable Claude Code
+  session's filesystem is one session-end away from being lost.
+- Don't silently retry or work around a failed push — surface the actual
+  git error to the user; a stale/conflicted remote needs a human decision,
+  not a guessed resolution.
 - Don't skip capturing model identifiers and skill commit hashes in Steps
   2-4 — reconstructing "what version produced this" after the fact from
   memory is unreliable; capture it in the moment or the run record's most
