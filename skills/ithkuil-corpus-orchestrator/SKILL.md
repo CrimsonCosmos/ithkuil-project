@@ -1,6 +1,6 @@
 ---
 name: ithkuil-corpus-orchestrator
-description: Orchestrate the full corpus pipeline for a fragment, end to end, from a single invocation — generating and iterating on the source English fragment interactively with the user (via ithkuil-corpus-fragment-generator, inline in this conversation), then running it through isolated Claude Code subagents (via the Task tool) for Encode, Decode, and Judge. Use this skill whenever the user wants to run the pipeline, process the next item in a corpus queue, or asks to "run the orchestrator," "make me a fragment and encode it," "process a fragment," or similar. Manages the shared glossary file on disk so root/lexicon consistency persists across subagent calls without manual copy-paste, and enforces strict context isolation so Decode never sees the original English and Judge never sees subagent reasoning it shouldn't. Pauses after Judge's report for human review before proceeding, by default.
+description: Orchestrate the full corpus pipeline for a fragment, end to end, from a single invocation — generating the source English fragment interactively with the user (via ithkuil-corpus-fragment-generator, inline), then running it through isolated Claude Code subagents (via the Task tool) for Encode, Decode, and Judge. Use whenever the user wants to run the pipeline, process the next queue item, or asks to "run the orchestrator" or "process a fragment." Manages the shared glossary file on disk so root consistency persists across subagent calls, and enforces strict isolation so Decode never sees the original English and Judge never sees subagent reasoning it shouldn't. Automatically commits a full run record every run — models and skill versions used, plus the complete unedited Judge transcript — regardless of the human's later accept/reject decision, so quality over time stays auditable and revertible. Pauses after Judge's report for human review by default.
 ---
 
 # Ithkuil Corpus Pipeline Orchestrator (Claude Code)
@@ -49,7 +49,9 @@ project-root/
     queue.md                     # fragments waiting to be processed (one per entry)
     accepted/                    # fragments that passed human review, one file each
     rejected/                    # fragments the human rejected, with judge report attached
-    session-log.md               # append-only log of every run, for auditability
+    session-log.md               # append-only one-line-per-run log, for quick scanning
+    run-record-template.md       # template for the full per-run record (see Step 4b)
+    runs/                        # one full record per run — the actual eval history
 ```
 If this layout doesn't exist yet, create it before the first run and tell
 the user what you set up.
@@ -78,29 +80,23 @@ the user what you set up.
 
 ## Version control
 This project is a git repo (see the top-level README.md for the full
-workflow). The orchestrator is responsible for keeping history meaningful
-as it runs — uncommitted changes to the glossary or corpus state defeat the
-purpose of having git here at all. Concretely:
+workflow). **Every run produces an automatic commit at Step 4b, unconditionally**
+— this is the actual eval history (models used, skill versions used, full
+Encode/Decode/Judge transcripts) and does not wait on the human's
+accept/reject decision. That decision gets its own follow-up commit in
+Step 6. Beyond those two automatic commits per run:
 
-- After merging glossary updates in Step 2 or Step 3, commit them:
-  `git add skills/ithkuil-lexicon/references/glossary.md && git commit -m
-  "glossary: add <concept(s)> from fragment <id>"`.
-- After a fragment is approved and added to the queue in Step 1, commit:
-  `git add corpus/queue.md && git commit -m "queue: add fragment <id>,
-  stresses <categories>"`.
-- After the human decision in Step 6, commit the move to accepted/rejected
-  and the session-log append together: `git add corpus/ && git commit -m
-  "fragment <id>: <accepted|rejected> — <one-line reason from judge report>"`.
 - If the user chooses to tweak a skill file itself (e.g. the fragment
   generator, per Step 1, or any other skill based on a recurring judge
   finding), commit that separately with a message explaining *why*, not
   just what changed — e.g. `git commit -m "fragment-generator: increase
   evidential-variety emphasis after 3 consecutive fragments scored weak on
   Step 1b predictability"`. This is what makes reverting a bad tweak later
-  a one-command operation instead of a redo-from-memory problem.
-- Never leave a run's changes uncommitted at the Step 5 pause — commit
-  before handing control back to the user, even if they haven't decided
-  accept/reject yet, so the state of that review is itself recoverable.
+  a one-command operation instead of a redo-from-memory problem, and it's
+  also why Step 4b logs each skill's commit hash per run — so you can later
+  correlate "quality changed" with "this specific skill edit happened here."
+- Never leave any state uncommitted at the Step 5 pause — by the time you
+  reach it, Step 4b's commit should already be done.
 
 ## Workflow
 
@@ -138,6 +134,11 @@ Only once a fragment is approved and in the queue does the isolated part of
 the pipeline begin.
 
 ### Step 2: Spawn Encode
+Before spawning, record the current commit hash of the skills you're about
+to use (`git log -1 --format=%H -- skills/english-to-ithkuil` and same for
+`skills/ithkuil-lexicon`) — this run's record needs to show exactly which
+skill version produced its output.
+
 Spawn a subagent via the Task tool with a prompt containing:
 - The full contents of `skills/english-to-ithkuil/SKILL.md` and its
   `references/`.
@@ -148,11 +149,22 @@ Spawn a subagent via the Task tool with a prompt containing:
   end: (a) the final encoded form, (b) the full glossed breakdown, (c) any
   new or changed glossary entries as a clearly delimited block.
 
-Capture its output. If it produced new/changed glossary entries, merge them
-into `skills/ithkuil-lexicon/references/glossary.md` on disk now, before
-proceeding — this is the write half of the persistence mechanism.
+If the Task tool in this environment accepts a model parameter, pin it
+explicitly and note which model string you passed — don't leave it
+unspecified and guess later what it must have been. If no such parameter
+exists, note "inherited default" and capture the orchestrator's own model
+identifier from its environment/system context.
+
+Capture its full, unedited output — this is going in the run record
+verbatim, not summarized. If it produced new/changed glossary entries,
+merge them into `skills/ithkuil-lexicon/references/glossary.md` on disk
+now, before proceeding — this is the write half of the persistence
+mechanism.
 
 ### Step 3: Spawn Decode
+Record the current commit hash of `skills/ithkuil-to-english` and
+`skills/ithkuil-lexicon` before spawning, same as Step 2.
+
 Spawn a fresh subagent with a prompt containing ONLY:
 - The full contents of `skills/ithkuil-to-english/SKILL.md` and its
   `references/`.
@@ -165,12 +177,18 @@ Spawn a fresh subagent with a prompt containing ONLY:
   parse, (b) literal rendering, (c) natural English rendering, (d) any
   glossary confirmations/additions.
 
+Pin and record the model the same way as Step 2.
+
 Re-verify the isolation rule before sending: scan the constructed prompt
 for the original English fragment's text and confirm it is not present.
 
-Merge any glossary updates from this step into the same shared file.
+Capture its full, unedited output for the run record. Merge any glossary
+updates from this step into the same shared file.
 
 ### Step 4: Spawn Judge
+Record the current commit hash of `skills/translation-loss-judge` before
+spawning.
+
 Spawn a fresh subagent with a prompt containing ONLY:
 - The full contents of `skills/translation-loss-judge/SKILL.md` and its
   `references/`.
@@ -183,32 +201,82 @@ Spawn a fresh subagent with a prompt containing ONLY:
   on the original fragment, so word-count comparisons are available in the
   same report.
 
+Pin and record the model the same way as Steps 2-3. Capture Judge's full,
+unedited output — this is the actual eval transcript that Step 4b commits.
+
+### Step 4b: Assemble and automatically commit the run record
+This happens every run, unconditionally — it does not wait on the human's
+accept/reject decision in Step 6. The point is that the historical record
+of "how good was this version of the system" exists regardless of what the
+user ultimately decides to do with the fragment itself.
+
+Using `corpus/run-record-template.md`, create
+`corpus/runs/<ISO-8601-timestamp>_<fragment-id>.md` filled in with:
+- Every model identifier captured in Steps 2-4 (or explicit "inherited
+  default" notes if pinning wasn't possible).
+- Every skill commit hash captured in Steps 2-4.
+- The fragment and its stress-tag.
+- Encode's full unedited output and the glossary diff it produced.
+- Decode's full unedited output and the glossary diff it produced.
+- Judge's full unedited output — the complete report, not a summary. This
+  is the actual eval data the user asked to preserve; do not compress it
+  down to just the tally.
+- Leave "Human decision" blank for now — Step 6 appends it.
+
+Also append a one-line summary to `corpus/session-log.md` for quick
+scanning (timestamp, fragment id, tally counts, link to the full run file).
+
+Commit both files together right now, automatically, without waiting for
+the user:
+```
+git add corpus/runs/<file> corpus/session-log.md
+git commit -m "run: fragment <id> — <A/B/C/D tally> (<predictability split
+summary>) — models: encode=<x> decode=<y> judge=<z>"
+```
+Do this before Step 5's pause, not after — the run record should exist and
+be committed even if the user walks away without deciding anything.
+
 ### Step 5: Pause for human review
-**Do not automatically proceed past this point.** Present to the user:
+**Do not automatically proceed past this point.** The run record is already
+committed as of Step 4b — this step is purely about presenting it to the
+user and getting their decision, not about writing anything new yet.
+Present:
 - The original fragment.
 - The final encoded form.
 - The round-tripped English.
 - Judge's full classification report (predictability split, A/B/C/D tally,
   fix suggestions).
 - Any glossary entries added or changed this run.
+- The path to the full run record file, so the user can open it directly
+  if they want the complete transcript rather than this summary.
 
-Append this run's full record to `corpus/session-log.md` regardless of
-outcome (for auditability), then explicitly ask the user whether to: accept
-the fragment into `corpus/accepted/`, reject it into `corpus/rejected/`
-(with the judge report attached, for later analysis of failure patterns),
-retry with adjustments, or stop.
+Explicitly ask the user whether to: accept the fragment into
+`corpus/accepted/`, reject it into `corpus/rejected/` (with the judge
+report attached, for later analysis of failure patterns), retry with
+adjustments, or stop.
 
 ### Step 6: Act on the user's decision
 Only after explicit instruction: move the fragment to `accepted/` or
-`rejected/` accordingly, and update `corpus/queue.md` to remove it from the
-pending list. Do not advance to the next fragment automatically — return
-control to the user after each pause unless they've explicitly said to
-proceed through N fragments unattended (in which case, still stop
-immediately and surface the run if any fragment scores a (C) error above
-whatever threshold the user has set, rather than silently continuing).
+`rejected/` accordingly, update `corpus/queue.md` to remove it from the
+pending list, and fill in the "Human decision" field in this run's record
+file under `corpus/runs/` (the file already exists from Step 4b — amend it,
+don't create a new one). Commit this as its own small commit: `git commit
+-m "fragment <id>: <accepted|rejected|retried> — <reason>"`. Do not advance
+to the next fragment automatically — return control to the user after each
+pause unless they've explicitly said to proceed through N fragments
+unattended (in which case, still stop immediately and surface the run if
+any fragment scores a (C) error above whatever threshold the user has set,
+rather than silently continuing).
 
 ## Common pitfalls to avoid
-- Don't leave glossary merges, queue additions, or accept/reject moves
+- Don't skip capturing model identifiers and skill commit hashes in Steps
+  2-4 — reconstructing "what version produced this" after the fact from
+  memory is unreliable; capture it in the moment or the run record's most
+  important columns are blank.
+- Don't compress Judge's output down to just the tally when writing the
+  run record — the user specifically wants the full eval transcript
+  preserved, not a summary of it.
+- Don't leave glossary merges, queue additions, or run records
   uncommitted — an uncommitted change is not meaningfully different from
   one that was never made, the next time something needs to be reverted.
 - Don't spawn the fragment-generation step as an isolated Task subagent —
