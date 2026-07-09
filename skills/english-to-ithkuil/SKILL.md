@@ -90,17 +90,27 @@ the source grammar defines, to cover X, because Y") rather than silently
 picking the closest official label and moving on. A logged adaptation is
 useful corpus data; an unlogged one is just drift.
 
-### Step 4: Verify against the live grammar before finalizing forms
+### Step 4: Verify the form — cache first, live grammar only if not cached
 For any case, affix, or morpheme whose exact phonological form
 (vowel/consonant string) you are not certain of from `references/core-categories.md`
-alone, fetch the relevant chapter rather than guessing:
-- Try `web_fetch` on the chapter URL first.
-- If that fails with a permissions error, `web_search` for the chapter
-  (e.g. "ithkuil.net chapter 4 case morphology [specific case name]") and
-  fetch the resulting URL.
-- Confirm you're pulling from the current ithkuil.net grammar and not an
-  older Ilaksh/New Ithkuil snapshot with different case counts (see the
-  version-confusion note in the reference file).
+alone:
+1. **Check `skills/ithkuil-lexicon/references/grammar-cache.md` first.**
+   If the category/value is there and marked `confirmed`, use it directly —
+   do not re-fetch from the live grammar. This is the single biggest cost
+   lever in this skill; skipping it means paying a live-fetch cost on every
+   fragment for categories that never change.
+2. **Only if not cached**, fetch the relevant chapter live:
+   - Try `web_fetch` on the chapter URL first.
+   - If that fails with a permissions error, `web_search` for the chapter
+     (e.g. "ithkuil.net chapter 4 case morphology [specific case name]") and
+     fetch the resulting URL.
+   - Confirm you're pulling from the current ithkuil.net grammar and not an
+     older Ilaksh/New Ithkuil snapshot with different case counts (see the
+     version-confusion note in the reference file).
+3. **Write newly confirmed forms back to `grammar-cache.md`** before
+   finishing (per `ithkuil-lexicon`'s "Grammar form caching" workflow), so
+   the next fragment — even in a different session — doesn't pay this fetch
+   cost again.
 
 ### Step 5: Assemble the formative and present it
 Show:

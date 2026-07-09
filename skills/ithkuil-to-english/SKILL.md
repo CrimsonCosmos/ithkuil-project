@@ -54,10 +54,15 @@ For each formative, identify (showing your reasoning, not just a conclusion):
 - Any derivational affixes present (Ch. 7) and what they add
 
 If a form doesn't clearly match any category value you can confirm, say so
-explicitly rather than picking the closest-sounding guess. Fetch the
+explicitly rather than picking the closest-sounding guess. **Check
+`skills/ithkuil-lexicon/references/grammar-cache.md` first** for the
+category/value in question — if it's there and marked `confirmed`, use it
+directly rather than re-fetching. Only if it's not cached, fetch the
 relevant chapter (Ch. 4 for case, Ch. 5-6 for verb categories, Ch. 7 for
-affixes) via `web_search` → `web_fetch` when you need to verify a specific
-form rather than relying on memory — this is where misparses happen.
+affixes) via `web_search` → `web_fetch` to verify — this is where
+misparses happen if skipped, but re-fetching something already cached is
+pure wasted cost. Write any newly confirmed form back to
+`grammar-cache.md` before finishing.
 
 ### Step 3b: Confirm the root via the lexicon skill
 Before finalizing what a formative's root/stem means, check it against the
