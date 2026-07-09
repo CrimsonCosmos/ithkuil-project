@@ -76,6 +76,32 @@ the user what you set up.
    across steps or let one subagent's context bleed into another's prompt
    beyond what's explicitly specified above.
 
+## Version control
+This project is a git repo (see the top-level README.md for the full
+workflow). The orchestrator is responsible for keeping history meaningful
+as it runs — uncommitted changes to the glossary or corpus state defeat the
+purpose of having git here at all. Concretely:
+
+- After merging glossary updates in Step 2 or Step 3, commit them:
+  `git add skills/ithkuil-lexicon/references/glossary.md && git commit -m
+  "glossary: add <concept(s)> from fragment <id>"`.
+- After a fragment is approved and added to the queue in Step 1, commit:
+  `git add corpus/queue.md && git commit -m "queue: add fragment <id>,
+  stresses <categories>"`.
+- After the human decision in Step 6, commit the move to accepted/rejected
+  and the session-log append together: `git add corpus/ && git commit -m
+  "fragment <id>: <accepted|rejected> — <one-line reason from judge report>"`.
+- If the user chooses to tweak a skill file itself (e.g. the fragment
+  generator, per Step 1, or any other skill based on a recurring judge
+  finding), commit that separately with a message explaining *why*, not
+  just what changed — e.g. `git commit -m "fragment-generator: increase
+  evidential-variety emphasis after 3 consecutive fragments scored weak on
+  Step 1b predictability"`. This is what makes reverting a bad tweak later
+  a one-command operation instead of a redo-from-memory problem.
+- Never leave a run's changes uncommitted at the Step 5 pause — commit
+  before handing control back to the user, even if they haven't decided
+  accept/reject yet, so the state of that review is itself recoverable.
+
 ## Workflow
 
 ### Step 0: Setup check
@@ -182,6 +208,9 @@ immediately and surface the run if any fragment scores a (C) error above
 whatever threshold the user has set, rather than silently continuing).
 
 ## Common pitfalls to avoid
+- Don't leave glossary merges, queue additions, or accept/reject moves
+  uncommitted — an uncommitted change is not meaningfully different from
+  one that was never made, the next time something needs to be reverted.
 - Don't spawn the fragment-generation step as an isolated Task subagent —
   it's meant to be interactive with the user in this conversation; isolation
   only starts at Encode.
